@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VoltPlan · Electrical takeoff</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script defer src="/static/app.js?v=auto-width-1"></script>
+  </head>
+  <body>
+    <header>
+      <strong
+        ><svg width="31" height="31" viewBox="0 0 32 32">
+          <rect width="32" height="32" rx="9" fill="#69ebc4" />
+          <path d="M19 4 7 18h8l-2 10 12-15h-8z" fill="#102b35" /></svg
+        >VoltPlan</strong
+      >
+      <span>Electrical takeoff</span>
+      <button class="primary" onclick="openUpload()">＋ New drawing</button>
+    </header>
+    <main>
+      <section id="empty">
+        <h1>Start a lighting takeoff</h1>
+        <p>Upload a PDF or image to detect lights, switches, circuit IDs and blue wire runs.</p>
+      </section>
+      <section id="work" hidden>
+        <div class="heading">
+          <div>
+            <small id="path"></small>
+            <h1 id="title"></h1>
+          </div>
+          <select id="history" aria-label="Saved drawings"></select>
+          <a id="excel">↓ Excel</a
+          ><button onclick="print()">Print / PDF</button>
+        </div>
+        <div id="stats"></div>
+        <div class="layout">
+          <article>
+            <div class="tools">
+              <select id="mode" aria-label="Drawing tool">
+                <option>Inspect</option>
+                <option>Add light</option>
+                <option>Add switch</option>
+
+                <option>Add circuit</option>
+                <option>Draw wire</option>
+
+                <option>Calibrate</option>
+              </select>
+              <button id="settings">Symbol guide</button>
+              <button onclick="toggleMarks()" id="visibility">
+                Hide marks
+              </button>
+              <button onclick="zoom(-0.25)">−</button
+              ><button onclick="fit()" id="percent">Fit</button
+              ><button onclick="zoom(0.25)">＋</button>
+            </div>
+            <div id="viewport">
+              <div id="paper">
+                <img
+                  id="sheet"
+                  draggable="false"
+                  alt="Electrical drawing"
+                /><svg id="marks"></svg>
+              </div>
+            </div>
+            <div id="hint"></div>
+            <div id="legend"></div>
+          </article>
+          <aside>
+            <nav>
+              <button onclick="tab(0)">BOM</button
+              ><button onclick="tab(1)" id="review"></button
+              ><button onclick="tab(2)" id="changes"></button>
+            </nav>
+            <section id="panel"></section>
+          </aside>
+        </div>
+        <footer>
+          Local SQLite storage &nbsp; · &nbsp; Draft quantities for engineering
+          review &nbsp; · &nbsp; Verify symbols, routing and scale before use.
+        </footer>
+      </section>
+    </main>
+    <dialog id="widthDialog" style="width:min(850px,96vw)">
+      <form id="widthForm">
+        <h2>Measure wire length by building width</h2>
+        <p id="widthHelp" style="margin:10px 0"></p>
+        <canvas id="widthPlan" aria-label="Horizontal building span" style="display:block;max-width:100%;max-height:44vh;margin:auto;cursor:crosshair;touch-action:none"></canvas>
+        <label>Total outside width in metres
+          <input id="widthMetres" type="number" step="any" min="0.000001" required placeholder="Enter measured width">
+        </label>
+        <div id="widthResult" class="ok" aria-live="polite"></div>
+        <p>Assumes a level, uniformly scaled plan. Includes flagged routes. Excludes vertical drops, slack and extra conductors.</p>
+        <div class="actions">
+          <button type="button" id="widthReset">Mark edges</button>
+          <button type="button" onclick="$('widthDialog').close()">Cancel</button>
+          <button class="primary" id="widthApply" disabled>Apply width</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="upload">
+      <form id="uploadForm">
+        <h2 id="uploadTitle">Analyze drawing</h2>
+        <p id="retryNote" hidden></p>
+        <label id="filePicker"
+          >Drawing file<input
+            required
+            type="file"
+            name="file"
+            accept=".png,.jpg,.jpeg,.webp,.pdf"
+        /></label>
+        <label>Building width in metres (optional)
+          <input id="uploadWidth" type="number" min="0.000001" step="any" placeholder="Enter width now or after analysis">
+        </label>
+        <label>Save as
+          <select id="target" name="project"><option value="">New drawing</option></select>
+        </label>
+        <p id="versionNote">The file name identifies a new drawing.</p>
+        <label id="pageRow" hidden>PDF page<input name="page" type="number" min="1" value="1" required></label>
+        <div class="actions">
+          <button type="button" onclick="$('upload').close()">Cancel</button
+          ><button class="primary">Analyze drawing</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="config" style="width: min(92vw, 780px)">
+      <img
+        src="/static/guide.webp"
+        alt="Supported electrical symbols"
+        style="width: 100%; height: auto"
+      />
+      <form id="traceForm">
+        <label
+          >Wire tracing<select id="layer">
+            <option>Blue</option>
+            <option>Off</option>
+          </select></label
+        >
+        <div class="actions">
+          <button type="button" onclick="$('config').close()">Close</button
+          ><button class="primary">Retrace wires</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="area">
+      <h2 id="areaTitle"></h2>
+      <p id="areaInfo"></p>
+      <canvas id="detail" width="640" height="400" style="width: 100%"></canvas>
+      <p>
+        Compare with a clear original. Use Add light or another drawing tool for
+        missing items. Marking an area checked leaves BOM quantities unchanged.
+      </p>
+      <div class="actions">
+        <button onclick="$('area').close()">Close</button
+        ><button class="primary" id="areaToggle"></button>
+      </div>
+    </dialog>
+    <dialog id="edit">
+      <form id="editForm">
+        <h2 id="editTitle"></h2>
+        <p id="info"></p>
+        <label>Type<select id="kind"></select></label>
+        <label>Label or circuit ID<input id="name" maxlength="50" /></label>
+        <div class="actions">
+          <button type="button" id="remove">Delete</button
+          ><button type="button" onclick="$('edit').close()">Close</button
+          ><button class="primary" id="confirm">Confirm</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="expected">
+      <form id="countForm">
+        <h2>Check quantities</h2>
+        <p>Enter independent schedule counts. Leave unknown values blank.</p>
+        <div id="fields"></div>
+        <div class="actions">
+          <button type="button" onclick="$('expected').close()">Cancel</button
+          ><button class="primary">Compare</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="busy">
+      <div class="spin"></div>
+      <h2 id="progress"></h2>
+      <p>Large sheets may take a moment.</p>
+    </dialog>
+    <div id="toast" hidden></div>
+  </body>
+</html>
